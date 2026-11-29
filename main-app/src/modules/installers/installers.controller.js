@@ -1,4 +1,5 @@
 const installersService = require("./installers.service");
+const { isPdfBuffer } = require("./installers.upload");
 const AppError = require("../../shared/utils/AppError");
 
 async function upsertProfile(req, res) {
@@ -32,6 +33,21 @@ async function uploadDocuments(req, res) {
     );
   }
 
+  // The mimetype multer checked is client-supplied and spoofable; confirm each
+  // file really is a PDF by its signature before anything reaches storage.
+  const notPdf = items.filter(({ file }) => !isPdfBuffer(file.buffer));
+  if (notPdf.length) {
+    throw new AppError(
+      "Only valid PDF files are allowed",
+      400,
+      notPdf.map(({ documentType }) => ({
+        fields: documentType,
+        message: `${documentType} is not a valid PDF`,
+        in: "documents",
+      })),
+    );
+  }
+
   const documents = await installersService.uploadDocuments(req.user.id, items);
 
   res.status(201).json({
@@ -52,7 +68,7 @@ async function submitForReview(req, res) {
 
   res.status(200).json({
     success: true,
-    message: "Submitted for review. You'll be notified once it's reviewed.",
+    message: "Submitted for review.",
     data: profile,
   });
 }

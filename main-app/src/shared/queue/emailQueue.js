@@ -38,6 +38,17 @@ const sendWelcomeEmail = (user) =>
 const sendPasswordResetEmail = (user, resetUrl) =>
   enqueueEmail("password_reset", user.email, { name: user.name, resetUrl });
 
+// Notifies an installer that their verification was approved or rejected.
+// `profile` is the reviewed installer profile (has businessEmail / contactPersonName
+// / businessName / verificationStatus / rejectionReason).
+const sendInstallerVerificationEmail = (profile) =>
+  enqueueEmail("installer_verification", profile.businessEmail, {
+    name: profile.contactPersonName,
+    businessName: profile.businessName,
+    status: profile.verificationStatus, // "verified" | "rejected"
+    rejectionReason: profile.rejectionReason ?? undefined,
+  });
+
 const sendOrderConfirmationEmail = (user, order) => {
   enqueueEmail("order_confirmation", user.email, {
     name: user.name,
@@ -56,5 +67,6 @@ module.exports = {
   EMAIL_QUEUE,
   sendWelcomeEmail,
   sendPasswordResetEmail,
+  sendInstallerVerificationEmail,
   sendOrderConfirmationEmail,
 };

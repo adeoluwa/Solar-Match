@@ -31,6 +31,16 @@
  *         url:          { type: string, description: Short-lived presigned GET URL (minted on read, not stored) }
  *         createdAt:    { type: string, format: date-time }
  *
+ *     InstallerReview:
+ *       type: object
+ *       description: One entry in an installer's append-only review history.
+ *       properties:
+ *         id:         { type: integer, example: 7 }
+ *         reviewedBy: { type: integer, nullable: true, description: Admin user id (null if that admin was later removed) }
+ *         decision:   { type: string, enum: [verified, rejected], example: rejected }
+ *         reason:     { type: string, nullable: true, description: Rejection reason; null for approvals }
+ *         createdAt:  { type: string, format: date-time }
+ *
  *     InstallerProfile:
  *       type: object
  *       properties:

@@ -26,4 +26,17 @@ const uploadDocumentFields = upload.fields(
   DOCUMENT_TYPES.map((name) => ({ name, maxCount: 1 })),
 );
 
-module.exports = { uploadDocumentFields };
+// Real PDFs begin with the signature "%PDF-" (bytes 25 50 44 46 2D). multer's
+// fileFilter only sees the client-supplied Content-Type, which is trivially
+// spoofed, so verify the actual bytes once the file is in memory.
+const PDF_MAGIC = Buffer.from("%PDF-", "latin1");
+
+function isPdfBuffer(buffer) {
+  return (
+    Buffer.isBuffer(buffer) &&
+    buffer.length >= PDF_MAGIC.length &&
+    buffer.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC)
+  );
+}
+
+module.exports = { uploadDocumentFields, isPdfBuffer };

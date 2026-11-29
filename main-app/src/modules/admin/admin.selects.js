@@ -52,5 +52,8 @@ module.exports = {
   // applicant's user account, shown alongside the profile
   applicant: ["id", "fullName", "email", "phone", "state", "lga"],
 
+  // one past decision in the installer's review history
+  reviewHistory: ["id", "reviewedBy", "decision", "reason", "createdAt"],
+
   idOnly: ["id"],
 };

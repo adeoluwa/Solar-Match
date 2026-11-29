@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { sequelize } = require("../../shared/models");
 const repo = require("./installers.repository");
 const selects = require("./installers.selects");
 const AppError = require("../../shared/utils/AppError");
@@ -98,42 +99,67 @@ async function uploadDocuments(userId, items) {
     }),
   );
 
-  // Upsert a row per type; collect any replaced object keys to clean up after.
-  const saved = [];
-  const staleKeys = [];
+  // Upsert a row per type in one transaction, so either every row is saved or
+  // none is — no half-written set if a later save fails.
+  let saved;
+  let staleKeys;
+  try {
+    ({ saved, staleKeys } = await sequelize.transaction(async (tx) => {
+      const rows = [];
+      const replaced = []; // keys of files superseded by a re-upload
 
-  for (const { documentType, key, file } of uploaded) {
-    const previous = await repo.documents.findOne({
-      where: { installerProfileId: profile.id, documentType },
-      attributes: selects.documentStorage,
-    });
+      for (const { documentType, key, file } of uploaded) {
+        const previous = await repo.documents.findOne(
+          {
+            where: { installerProfileId: profile.id, documentType },
+            attributes: selects.documentStorage,
+          },
+          tx,
+        );
 
-    const data = {
-      installerProfileId: profile.id,
-      documentType,
-      storageKey: key,
-      fileName: file.originalname,
-      fileSize: file.size,
-      mimeType: file.mimetype,
-    };
+        const data = {
+          installerProfileId: profile.id,
+          documentType,
+          storageKey: key,
+          fileName: file.originalname,
+          fileSize: file.size,
+          mimeType: file.mimetype,
+        };
 
-    if (previous) {
-      saved.push(
-        await repo.documents.update({
-          where: { id: previous.id },
-          data,
-          attributes: selects.document,
-        }),
-      );
-      staleKeys.push(previous.storageKey);
-    } else {
-      saved.push(
-        await repo.documents.create({ data, attributes: selects.document }),
-      );
-    }
+        if (previous) {
+          rows.push(
+            await repo.documents.update(
+              {
+                where: { id: previous.id },
+                data,
+                attributes: selects.document,
+              },
+              tx,
+            ),
+          );
+          replaced.push(previous.storageKey);
+        } else {
+          rows.push(
+            await repo.documents.create(
+              { data, attributes: selects.document },
+              tx,
+            ),
+          );
+        }
+      }
+
+      return { saved: rows, staleKeys: replaced };
+    }));
+  } catch (err) {
+    // The rows rolled back, so nothing points at the files we just uploaded.
+    // Best-effort: remove those now-orphaned objects from the bucket.
+    await Promise.allSettled(
+      uploaded.map(({ key }) => storage.deleteDocument(key)),
+    );
+    throw err;
   }
 
-  // Best-effort cleanup of replaced objects; the DB already points at the new ones.
+  // Only now that the rows are committed: drop the objects they replaced.
   staleKeys.forEach((staleKey) =>
     storage
       .deleteDocument(staleKey)

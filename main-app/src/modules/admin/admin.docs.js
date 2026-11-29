@@ -65,8 +65,8 @@
  * /admin/installers/{id}:
  *   get:
  *     tags: [Admin]
- *     summary: View one installer submission with documents
- *     description: Returns the profile, the applicant's account, and each document with a presigned URL to open the PDF.
+ *     summary: View one installer submission with documents and review history
+ *     description: Returns the profile, the applicant's account, each document with a presigned URL to open the PDF, and the full decision history (newest first).
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: path
@@ -75,14 +75,32 @@
  *         schema: { type: integer }
  *     responses:
  *       200:
- *         description: The installer profile, applicant and documents
+ *         description: The installer profile, applicant, documents and review history
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
  *                 success: { type: boolean, example: true }
- *                 data:    { $ref: '#/components/schemas/InstallerProfile' }
+ *                 data:
+ *                   allOf:
+ *                     - $ref: '#/components/schemas/InstallerProfile'
+ *                     - type: object
+ *                       properties:
+ *                         applicant:
+ *                           type: object
+ *                           description: The installer's user account
+ *                           properties:
+ *                             id:       { type: integer, example: 3 }
+ *                             fullName: { type: string, example: Ada Obi }
+ *                             email:    { type: string, format: email }
+ *                             phone:    { type: string, example: "08012345678" }
+ *                             state:    { type: string, example: Lagos }
+ *                             lga:      { type: string, example: Ikeja }
+ *                         reviewHistory:
+ *                           type: array
+ *                           description: Every past decision, newest first
+ *                           items: { $ref: '#/components/schemas/InstallerReview' }
  *       401: { $ref: '#/components/responses/Unauthorized' }
  *       404: { $ref: '#/components/responses/NotFound' }
  */

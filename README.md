@@ -54,7 +54,7 @@ Email is **globally unique** (one account per email). Login enforces the toggle:
 
 Installers submit a **business profile** plus **verification documents** (PDF only, max 5 MB each) for manual admin review before earning a verified badge. Files are stored in Filebase; the DB keeps only the object key, and a short-lived **presigned URL** is minted on read. Allowed statuses/document types live in app-layer constants ([`installerVerification.js`](main-app/src/shared/constants/installerVerification.js)) — the columns are plain strings, not Postgres enums.
 
-Status lifecycle: `pending → inReview → verified | rejected` (a rejected installer can fix documents and resubmit).
+Status lifecycle: `pending → inReview → verified | rejected` (a rejected installer can fix documents and resubmit). On a decision the installer is **emailed** the outcome (approved, or rejected with the reason), and every decision is recorded in an **append-only review-history** table. The `installer_profiles` row keeps only the latest verdict (for fast, join-free reads); the admin detail endpoint returns the full history.
 
 | Method | Path                                | Role      | Purpose                                    |
 | ------ | ----------------------------------- | --------- | ------------------------------------------ |
@@ -64,7 +64,7 @@ Status lifecycle: `pending → inReview → verified | rejected` (a rejected ins
 | DELETE | `/installers/documents/:documentId` | installer | Remove a document                          |
 | POST   | `/installers/submit`                | installer | Submit for review (needs required docs)    |
 | GET    | `/admin/installers?status=inReview` | admin     | Review queue (filter by status)            |
-| GET    | `/admin/installers/:id`             | admin     | One submission + applicant + documents     |
+| GET    | `/admin/installers/:id`             | admin     | Submission + applicant + docs + history    |
 | PATCH  | `/admin/installers/:id/review`      | admin     | Approve or reject (with `rejectionReason`) |
 
 **Required documents to submit:** government ID, proof of address, training certificate, evidence of previous projects — plus a CAC certificate when `isRegisteredBusiness` is `true`. Optional: TIN, professional membership, manufacturer authorisation, customer reference.
@@ -106,10 +106,10 @@ Copy each `.env.example` to `.env` and fill in the blanks:
 
 ### 3. Run migrations
 
-Creates the `main-app` tables (`users`, `installer_profiles`, `installer_documents`) and the `email-service` table (`email_logs`). Set `DATABASE_URL` in both services first:
+Creates the `main-app` tables (`users`, `installer_profiles`, `installer_documents`, `installer_reviews`) and the `email-service` table (`email_logs`). Set `DATABASE_URL` in both services first:
 
 ```bash
-npm run db:migrate --prefix main-app         # creates "users", "installer_profiles", "installer_documents"
+npm run db:migrate --prefix main-app         # users, installer_profiles, installer_documents, installer_reviews
 npm run db:migrate --prefix email-service    # creates "email_logs"
 ```
 

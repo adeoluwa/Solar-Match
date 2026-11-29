@@ -53,7 +53,7 @@ module.exports = {
           "any.required": "rejectionReason is required when rejecting",
           "string.min": "rejectionReason must be at least 5 characters",
         }),
-        otherwise: Joi.forbidden(),
+        otherwise: Joi.any().strip(),
       }),
     }),
   },
