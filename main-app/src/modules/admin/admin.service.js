@@ -55,7 +55,7 @@ async function listInstallers({ status } = {}) {
   return installersRepository.profiles.findMany({
     where,
     attributes: selects.installerListItem,
-    order: [["submittedAt", "DESC NULL LAST"]],
+    order: [["submittedAt", "DESC NULLS LAST"]],
   });
 }
 
