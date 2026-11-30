@@ -1,6 +1,11 @@
 const Joi = require("joi");
 
-const EMAIL_TYPES = ["welcome", "password_reset", "order_confirmation"];
+const EMAIL_TYPES = [
+  "welcome",
+  "password_reset",
+  "order_confirmation",
+  "installer_verification",
+];
 
 const welcomeData = Joi.object({
   name: Joi.string().trim().required(),
@@ -11,6 +16,18 @@ const passwordResetData = Joi.object({
   resetUrl: Joi.string()
     .uri({ scheme: ["http", "https"] })
     .required(),
+});
+
+const installerVerificationData = Joi.object({
+  name: Joi.string().trim().required(),
+  businessName: Joi.string().trim().required(),
+  status: Joi.string().valid("verified", "rejected").required(),
+  // Required when rejected, so the template can show the reason; absent otherwise.
+  rejectionReason: Joi.when("status", {
+    is: "rejected",
+    then: Joi.string().trim().required(),
+    otherwise: Joi.any().strip(),
+  }),
 });
 
 const orderConfirmationData = Joi.object({
@@ -44,6 +61,7 @@ module.exports = {
             { is: "welcome", then: welcomeData },
             { is: "password_reset", then: passwordResetData },
             { is: "order_confirmation", then: orderConfirmationData },
+            { is: "installer_verification", then: installerVerificationData },
           ],
         })
         .required(),

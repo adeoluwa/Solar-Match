@@ -12,7 +12,7 @@
  *       properties:
  *         type:
  *           type: string
- *           enum: [welcome, password_reset, order_confirmation]
+ *           enum: [welcome, password_reset, order_confirmation, installer_verification]
  *         to:
  *           type: string
  *           format: email
@@ -77,6 +77,27 @@
  *                   items:
  *                     - { name: Wireless Mouse, quantity: 2, price: 150000 }
  *                     - { name: USB-C Cable, quantity: 1, price: 150000 }
+ *             installerVerificationApproved:
+ *               summary: Installer verification — approved
+ *               value:
+ *                 type: installer_verification
+ *                 to: info@brightsun.ng
+ *                 jobId: "4"
+ *                 data:
+ *                   name: Ada Obi
+ *                   businessName: BrightSun Energy
+ *                   status: verified
+ *             installerVerificationRejected:
+ *               summary: Installer verification — rejected (reason required)
+ *               value:
+ *                 type: installer_verification
+ *                 to: info@brightsun.ng
+ *                 jobId: "5"
+ *                 data:
+ *                   name: Ada Obi
+ *                   businessName: BrightSun Energy
+ *                   status: rejected
+ *                   rejectionReason: Proof of address is illegible
  *     responses:
  *       200:
  *         description: Sent, or already sent for this jobId
