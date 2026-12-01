@@ -1,0 +1,122 @@
+# Render Blueprint for the Solar Capstone backend.
+# Deploy: Render dashboard -> New -> Blueprint -> select this repo.
+#
+# Provisioned here:
+#   - solar-redis          Key Value / Redis (starter, paid)  shared by main-app + workers
+#   - solar-main-app       web service       (free)
+#   - solar-email-service  web service       (free)
+#   - solar-workers        background worker (starter, paid — Render has no free worker)
+#
+# NOT provisioned here — you supply these (marked `sync: false`) in the dashboard:
+#   - DATABASE_URL on main-app and email-service (your two external Postgres URLs)
+#   - FILEBASE_* on main-app, RESEND_API_KEY on email-service
+#   - CLIENT_URL, ADMIN_* on main-app, EMAIL_SERVICE_URL on workers
+#
+# All services share one region so the Key Value is reachable over the
+# private network. If you move region, change it on EVERY service together.
+
+services:
+  # --- Shared Redis / Key Value (free) --------------------------------------
+  - type: redis
+    name: solar-redis
+    plan: starter # paid: persistent + real memory (free is 25MB and non-persistent)
+    region: oregon
+    ipAllowList: [] # empty = private network only, no public access
+    maxmemoryPolicy: noeviction # BullMQ must not have its jobs evicted
+
+  # --- main-app: auth API + BullMQ producer (free web service) --------------
+  - type: web
+    name: solar-main-app
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: main-app
+    # --include=dev so sequelize-cli (a devDependency) is available for migrations.
+    # db:seed creates the admin from ADMIN_* env vars; it's idempotent (skips if
+    # the admin already exists), so it's safe to re-run on every deploy.
+    buildCommand: npm install --include=dev && npm run db:migrate && npm run db:seed
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # your external Postgres URL for the main-app database
+      - key: DATABASE_SSL
+        value: "true"
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: solar-redis
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true # Render generates a strong random secret
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: CLIENT_URL
+        sync: false # your frontend origin, used in the reset-password link + CORS
+      - key: FILEBASE_ACCESS_TOKEN
+        sync: false
+      - key: FILEBASE_SECRET_KEY
+        sync: false
+      - key: FILEBASE_BUCKET
+        value: solar-match
+      - key: ADMIN_EMAIL
+        sync: false # used once by `npm run db:seed`
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ADMIN_FULLNAME
+        sync: false
+
+  # --- email-service: transactional email (free web service) ----------------
+  - type: web
+    name: solar-email-service
+    runtime: node
+    plan: free
+    region: oregon
+    rootDir: email-service
+    buildCommand: npm install --include=dev && npm run db:migrate
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # your external Postgres URL for the email-service database
+      - key: DATABASE_SSL
+        value: "true"
+      - key: RESEND_API_KEY
+        sync: false
+      - key: INTERNAL_API_KEY
+        generateValue: true # the worker reads this same value via fromService below
+
+  # --- workers: BullMQ consumer (paid starter — Render has no free worker) ---
+  - type: worker
+    name: solar-workers
+    runtime: node
+    plan: starter
+    region: oregon
+    rootDir: workers
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: solar-redis
+          property: connectionString
+      - key: INTERNAL_API_KEY
+        fromService: # keep identical to email-service, or jobs 401
+          type: web
+          name: solar-email-service
+          envVarKey: INTERNAL_API_KEY
+      - key: EMAIL_SERVICE_URL
+        sync: false # set to https://solar-email-service.onrender.com after first deploy
