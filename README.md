@@ -15,18 +15,18 @@ A **modular monolith** with two supporting services, built for user authenticati
  
 ## Stack
 
-| Area        | Choice                                                   |
-| ----------- | -------------------------------------------------------- |
-| Runtime     | Node.js 20+ (CommonJS)                                   |
-| Framework   | Express 5                                                |
-| Database    | **PostgreSQL** via **Sequelize** ORM (model validation)  |
-| Validation  | Joi (requests) + Sequelize (model/DB layer)              |
-| Auth        | JWT (`jsonwebtoken`) + `bcryptjs`                        |
-| Background  | BullMQ + Redis (`ioredis`)                               |
-| Email       | Resend                                                   |
-| File storage| Filebase (S3-compatible) via AWS SDK v3 + `multer`       |
-| API docs    | Swagger / OpenAPI 3 (`/api-docs`)                        |
-| Tests       | Jest + Supertest                                         |
+| Area         | Choice                                                  |
+| ------------ | ------------------------------------------------------- |
+| Runtime      | Node.js 20+ (CommonJS)                                  |
+| Framework    | Express 5                                               |
+| Database     | **PostgreSQL** via **Sequelize** ORM (model validation) |
+| Validation   | Joi (requests) + Sequelize (model/DB layer)             |
+| Auth         | JWT (`jsonwebtoken`) + `bcryptjs`                       |
+| Background   | BullMQ + Redis (`ioredis`)                              |
+| Email        | Resend                                                  |
+| File storage | Filebase (S3-compatible) via AWS SDK v3 + `multer`      |
+| API docs     | Swagger / OpenAPI 3 (`/api-docs`)                       |
+| Tests        | Jest + Supertest                                        |
 
 ## Roles
 
@@ -39,12 +39,12 @@ Email is **globally unique** (one account per email). Login enforces the toggle:
 
 ## Auth endpoints (`main-app`, prefix `/api/v1`)
 
-| Method | Path                     | Purpose                                  |
-| ------ | ------------------------ | ---------------------------------------- |
+| Method | Path                     | Purpose                                                    |
+| ------ | ------------------------ | ---------------------------------------------------------- |
 | POST   | `/users/register`        | Create a customer/installer account, queue a welcome email |
-| POST   | `/users/login`           | Return a JWT (`role` must match account) |
-| POST   | `/users/forgot-password` | Email a single-use reset link (15 min)   |
-| POST   | `/users/reset-password`  | Set a new password with the token        |
+| POST   | `/users/login`           | Return a JWT (`role` must match account)                   |
+| POST   | `/users/forgot-password` | Email a single-use reset link (15 min)                     |
+| POST   | `/users/reset-password`  | Set a new password with the token                          |
 
 **Register body:** `fullName`, `email`, `phone` (Nigerian format), `location` (one field, `"State / LGA"` e.g. `"Lagos / Ikeja"` — split into `state` + `lga` server-side), `password` (min 8), `confirmPassword`, `role` (`customer`\|`installer`).
 
@@ -68,6 +68,41 @@ Status lifecycle: `pending → inReview → verified | rejected` (a rejected ins
 | PATCH  | `/admin/installers/:id/review`      | admin     | Approve or reject (with `rejectionReason`) |
 
 **Required documents to submit:** government ID, proof of address, training certificate, evidence of previous projects — plus a CAC certificate when `isRegisteredBusiness` is `true`. Optional: TIN, professional membership, manufacturer authorisation, customer reference.
+
+## Energy calculator (`main-app`, prefix `/api/v1`)
+
+Customers size their needs over a 3-step wizard — property details, appliance selection + daily usage, then a backend calculation. Inputs are versioned as **revisions** so a submitted quote keeps its exact requirements, and appliance wattages are **snapshotted** from the catalog at selection time (catalog edits never rewrite a saved profile). Totals are computed **server-side** (never trusted from the client) and written with the per-appliance breakdown in **one transaction**; kWh is derived from Wh, not stored. Controlled values live in [`energyCalculator.js`](main-app/src/shared/constants/energyCalculator.js) — plain string columns, with DB CHECK constraints for the physical invariants (watt ordering, duty cycle, usage hours).
+
+Formula: `quantity × watts × hoursPerDay × dutyCycle`, applied to the min / typical / max wattage.
+
+| Method | Path                             | Role     | Purpose                                  |
+| ------ | -------------------------------- | -------- | ---------------------------------------- |
+| GET    | `/energy/appliances`             | customer | Appliance catalog for the picker         |
+| POST   | `/energy/profiles`               | customer | Start a profile (+ first revision)       |
+| GET    | `/energy/profiles`               | customer | List my profiles                         |
+| GET    | `/energy/profiles/:id`           | customer | Profile + revision + loads + calculation |
+| PUT    | `/energy/profiles/:id/property`  | customer | Step 1: property details                 |
+| POST   | `/energy/profiles/:id/loads`     | customer | Step 2/3: add appliances (array)         |
+| POST   | `/energy/profiles/:id/calculate` | customer | Step 4/5: calculate demand               |
+| PATCH  | `/energy/loads/:loadId`          | customer | Edit an appliance                        |
+| DELETE | `/energy/loads/:loadId`          | customer | Remove an appliance                      |
+
+## Quote requests & installer quotations (`main-app`, prefix `/api/v1`)
+
+A customer turns a calculated profile into a **quote request**: this freezes the profile's revision and clones it into a fresh editable one, so the request keeps its exact inputs while the customer keeps editing. **Only verified installers** can browse the open-request marketplace and submit quotations — an unverified installer gets `403`. The customer accepts one quotation (the rest are auto-rejected in one transaction, and a partial unique index enforces a single accepted quotation per request). The customer's WhatsApp number lives in a separate table, is never returned in list/detail responses, and is revealed **only to the accepted installer**.
+
+| Method | Path                                 | Role               | Purpose                                          |
+| ------ | ------------------------------------ | ------------------ | ------------------------------------------------ |
+| POST   | `/quotes/requests`                   | customer           | Submit a request (freezes + clones the revision) |
+| GET    | `/quotes/requests`                   | customer           | List my requests                                 |
+| GET    | `/quotes/requests/:id`               | customer           | Requirements + my contact + quotations           |
+| POST   | `/quotes/requests/:id/cancel`        | customer           | Cancel an open request                           |
+| POST   | `/quotes/quotations/:id/accept`      | customer           | Accept one (rejects the rest)                    |
+| GET    | `/quotes/marketplace`                | verified installer | Browse open requests (no contact/identity)       |
+| GET    | `/quotes/marketplace/:id`            | verified installer | A request's requirements                         |
+| POST   | `/quotes/marketplace/:id/quotations` | verified installer | Submit a quotation + equipment                   |
+| GET    | `/quotes/my-quotations`              | verified installer | List my quotations                               |
+| GET    | `/quotes/quotations/:id/contact`     | verified installer | Customer phone — only if accepted                |
 
 > **Prerequisites:** Node.js 20+, a PostgreSQL database, and a running Redis
 > (e.g. `docker run -p 6379:6379 redis`).
@@ -106,10 +141,10 @@ Copy each `.env.example` to `.env` and fill in the blanks:
 
 ### 3. Run migrations
 
-Creates the `main-app` tables (`users`, `installer_profiles`, `installer_documents`, `installer_reviews`) and the `email-service` table (`email_logs`). Set `DATABASE_URL` in both services first:
+Creates the `main-app` tables — auth (`users`), installer verification (`installer_profiles`, `installer_documents`, `installer_reviews`), the energy calculator (`appliance_catalog`, `appliance_variants`, `energy_profiles`, `energy_profile_revisions`, `property_details`, `appliance_loads`, `energy_calculations`, `energy_calculation_items`) and quotes (`quote_requests`, `quote_request_contacts`, `installer_quotations`, `quotation_equipment_items`) — and the `email-service` table (`email_logs`). Set `DATABASE_URL` in both services first:
 
 ```bash
-npm run db:migrate --prefix main-app         # users, installer_profiles, installer_documents, installer_reviews
+npm run db:migrate --prefix main-app         # auth + installer + energy + quotes tables
 npm run db:migrate --prefix email-service    # creates "email_logs"
 ```
 

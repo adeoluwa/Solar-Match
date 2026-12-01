@@ -18,7 +18,15 @@ if (process.env.NODE_ENV !== 'test') app.use(morgan('dev'));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use(
+  '/api-docs',
+  swaggerUi.serve,
+  // persistAuthorization keeps the bearer token in the browser (localStorage)
+  // so it survives a page refresh instead of logging you out each time.
+  swaggerUi.setup(swaggerSpec, {
+    swaggerOptions: { persistAuthorization: true },
+  }),
+);
 app.get('/api-docs.json', (req, res) => res.json(swaggerSpec)); // raw spec, importable into Postman
 
 app.use('/api/v1', require('./routes/v1'));

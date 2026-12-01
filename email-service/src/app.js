@@ -15,7 +15,15 @@ if (process.env.NODE_ENV !== 'test') app.use(morgan('dev'));
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+app.use(
+  '/api-docs',
+  swaggerUi.serve,
+  // persistAuthorization keeps the x-api-key in the browser (localStorage) so it
+  // survives a page refresh instead of clearing each time.
+  swaggerUi.setup(swaggerSpec, {
+    swaggerOptions: { persistAuthorization: true },
+  }),
+);
 app.get('/api-docs.json', (_req, res) => res.json(swaggerSpec));
 
 app.use('/api/v1', require('./routes/v1'));
