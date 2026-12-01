@@ -36,4 +36,12 @@ async function resetPassword(req, res) {
     });
 }
 
-module.exports = { register, login, forgotPassword, resetPassword };
+async function logout(req, res) {
+  const token = req.headers.authorization.split(" ")[1];
+
+  await usersService.logout(token);
+
+  res.status(200).json({ success: true, message: "Logged out" });
+}
+
+module.exports = { register, login, forgotPassword, resetPassword, logout };
