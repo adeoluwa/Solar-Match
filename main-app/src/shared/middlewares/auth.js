@@ -1,7 +1,8 @@
 const jwt = require("jsonwebtoken");
 const AppError = require("../utils/AppError");
+const { isTokenBlocked } = require("../utils/tokenBlocklist");
 
-function authenticate(req,res, next) {
+async function authenticate(req, res, next) {
   const header = req.headers.authorization;
 
   if (!header || !header.startsWith('Bearer ')) {
@@ -10,15 +11,26 @@ function authenticate(req,res, next) {
 
   const token = header.split(' ')[1];
 
+  let payload;
+
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = payload;
-    next();
+    payload = jwt.verify(token, process.env.JWT_SECRET);
   } catch (error) {
     const message = error.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token';
 
-    next(new AppError(message, 401));
+    return next(new AppError(message, 401));
   }
+
+  if (!payload.exp) {
+    return next(new AppError('Invalid token', 401));
+  }
+
+  if (await isTokenBlocked(token)) {
+    return next(new AppError('You have logged out. Please log in again', 401));
+  }
+
+  req.user = payload;
+  next();
 }
 
 function authorizeSelf(paramName = 'userId') {

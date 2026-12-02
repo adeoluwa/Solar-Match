@@ -169,3 +169,25 @@
  *           application/json:
  *             schema: { $ref: '#/components/schemas/ErrorResponse' }
  */
+
+/**
+ * @openapi
+ * /users/logout:
+ *   post:
+ *     tags: [Users]
+ *     summary: Log out
+ *     description: Blocks the token you send, so it can't be used again. Log in again to get a new token.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Logged out
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/MessageResponse' }
+ *       401:
+ *         description: Token missing, invalid, expired, or already logged out
+ *         content:
+ *           application/json:
+ *             schema: { $ref: '#/components/schemas/ErrorResponse' }
+ */

@@ -6,3 +6,8 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL || "postgres://user:pass@localhost:5432/testdb";
 process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
 process.env.CLIENT_URL = process.env.CLIENT_URL || "http://localhost:5173";
+
+jest.mock("./src/shared/config/redis", () => ({
+  set: jest.fn(),
+  exists: jest.fn(async () => 0), // 0 means "not logged out"
+}));

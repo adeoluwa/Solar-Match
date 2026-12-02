@@ -6,13 +6,15 @@ const {
   authenticate,
   authorizeRoles,
 } = require("../../shared/middlewares/auth");
-
+const usersController = require("../users/users.controller"); 
 const router = Router();
 
 router.post("/login", validate(schemas.login), controller.login);
 
 // Everything below requires an authenticated admin.
 router.use(authenticate, authorizeRoles("admin"));
+
+router.post("/logout", usersController.logout);
 
 router.get(
   "/installers",

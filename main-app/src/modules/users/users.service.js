@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const usersRepository = require("./users.repository");
 const selects = require("./users.selects");
 const AppError = require("../../shared/utils/AppError");
+const { blockToken } = require("../../shared/utils/tokenBlocklist");
 const {
   hashToken,
   createResetToken,
@@ -126,4 +127,7 @@ async function resetPassword({ token, password }) {
   });
 }
 
-module.exports = { register, login, forgotPassword, resetPassword };
+async function logout(token) {
+  await blockToken(token);
+}
+module.exports = { register, login, forgotPassword, resetPassword, logout };
