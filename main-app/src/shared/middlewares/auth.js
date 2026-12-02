@@ -21,7 +21,10 @@ async function authenticate(req, res, next) {
     return next(new AppError(message, 401));
   }
 
-  // The signature is fine, but this token was logged out
+  if (!payload.exp) {
+    return next(new AppError('Invalid token', 401));
+  }
+
   if (await isTokenBlocked(token)) {
     return next(new AppError('You have logged out. Please log in again', 401));
   }

@@ -1,20 +1,31 @@
 const jwt = require("jsonwebtoken");
 const redis = require("../config/redis");
 const { hashToken } = require("./tokens");
+const AppError = require("./AppError");
 
-// We store a fingerprint (hash) of the token, not the token itself
 const keyFor = (token) => `blocklist:${hashToken(token)}`;
 
-// Remember a logged-out token until the time it would have expired anyway
 async function blockToken(token) {
-  const { exp } = jwt.decode(token);
-  const secondsLeft = exp - Math.floor(Date.now() / 1000);
+  let payload;
+
+  try {
+    // verify checks the signature and the expiry, and throws if the token is bad
+    payload = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (error) {
+    throw new AppError("Invalid token", 401);
+  }
+
+  // No expiry means we can't pick a Redis TTL, so refuse the token
+  if (!payload.exp) {
+    throw new AppError("Invalid token", 401);
+  }
+
+  const secondsLeft = payload.exp - Math.floor(Date.now() / 1000);
 
   if (secondsLeft > 0) {
     await redis.set(keyFor(token), "1", "EX", secondsLeft);
   }
 }
-
 // True when this token has been logged out
 async function isTokenBlocked(token) {
   const found = await redis.exists(keyFor(token));
