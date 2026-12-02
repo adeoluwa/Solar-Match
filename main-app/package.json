@@ -34,6 +34,7 @@
     "db:migrate:undo": "sequelize-cli db:migrate:undo",
     "db:migrate:undo:all": "sequelize-cli db:migrate:undo:all",
     "db:seed": "sequelize-cli db:seed:all",
+    "db:seed:admin": "sequelize-cli db:seed --seed 20261126000002-admin-user.js",
     "db:seed:undo": "sequelize-cli db:seed:undo:all"
   },
   "dependencies": {

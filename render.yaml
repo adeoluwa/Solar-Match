@@ -17,7 +17,7 @@
 
 services:
   # --- Shared Redis / Key Value (free) --------------------------------------
-  - type: redis
+  - type: keyvalue
     name: solar-redis
     plan: starter # paid: persistent + real memory (free is 25MB and non-persistent)
     region: oregon
@@ -32,9 +32,13 @@ services:
     region: oregon
     rootDir: main-app
     # --include=dev so sequelize-cli (a devDependency) is available for migrations.
-    # db:seed creates the admin from ADMIN_* env vars; it's idempotent (skips if
-    # the admin already exists), so it's safe to re-run on every deploy.
-    buildCommand: npm install --include=dev && npm run db:migrate && npm run db:seed
+    # db:seed:admin seeds ONLY the admin from ADMIN_* env vars; it's idempotent
+    # (skips if the admin already exists), so it's safe to re-run on every deploy.
+    # We deliberately do NOT run db:seed:all here: the appliance catalog (PR#6) is
+    # a v1 draft, and seeders skip existing rows — so auto-seeding it would lock in
+    # draft numbers that later edits can't overwrite. Seed the catalog manually
+    # (npm run db:seed) once its numbers are verified for production.
+    buildCommand: npm install --include=dev && npm run db:migrate && npm run db:seed:admin
     startCommand: npm start
     healthCheckPath: /health
     envVars:
@@ -48,7 +52,7 @@ services:
         value: "true"
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: solar-redis
           property: connectionString
       - key: JWT_SECRET
@@ -110,7 +114,7 @@ services:
         value: production
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: solar-redis
           property: connectionString
       - key: INTERNAL_API_KEY

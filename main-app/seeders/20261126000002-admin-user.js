@@ -6,6 +6,21 @@ const bcrypt = require("bcryptjs");
 // main-app/.env); the defaults are for local development only — change them.
 module.exports = {
   async up(queryInterface) {
+    // In production, refuse to fall back to the baked-in defaults: a blank
+    // ADMIN_EMAIL/ADMIN_PASSWORD would create an admin with publicly-known
+    // credentials. Fail loudly so the deploy stops instead.
+    if (process.env.NODE_ENV === "production") {
+      const missing = ["ADMIN_EMAIL", "ADMIN_PASSWORD"].filter(
+        (key) => !process.env[key],
+      );
+      if (missing.length) {
+        throw new Error(
+          `Refusing to seed admin in production: missing ${missing.join(", ")}. ` +
+            "Set these env vars (no defaults are used in production).",
+        );
+      }
+    }
+
     const email = (process.env.ADMIN_EMAIL || "admin@solar.local")
       .trim()
       .toLowerCase();
