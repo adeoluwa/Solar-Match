@@ -151,5 +151,6 @@ Branch off `development` and open pull requests into it, not `main`.
 ## Notes
 
 - The email service has no HTTP endpoints of its own. Emails are sent only by the worker, from jobs the web app puts on the queue.
-- On Render the worker is its own service (`solar-email-worker` in `render.yaml`) running `npm run worker` from `main-app`. It needs the same `DATABASE_URL` as the web service.
+- On Render's free tier the worker runs **inside** the `solar-main-app` web service via `npm run start:all` (it starts the API and the worker together) — Render has no free standalone worker. On the free plan the instance sleeps when idle, so queued emails are sent when the next request wakes it. For always-on delivery, split the worker back into its own paid `worker` service.
+- Redis and Postgres are **external** on Render (passed in as `REDIS_URL` / `DATABASE_URL`, `sync: false`), because the free tier won't host a second free datastore alongside an existing free Postgres. Any free managed Redis works — Redis Cloud's 30 MB free tier is the best fit for BullMQ (not command-metered); Upstash also works. Use the provider's `rediss://` (TLS) URL.
 - Swagger UI: `http://localhost:3000/api-docs`.

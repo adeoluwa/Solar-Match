@@ -1,30 +1,26 @@
 # Render Blueprint for the Solar Capstone backend.
 # Deploy: Render dashboard -> New -> Blueprint -> select this repo.
 #
-# Provisioned here:
-#   - solar-redis          Key Value / Redis (starter, paid)  shared by main-app + the email worker
-#   - solar-main-app       web service       (free)
-#   - solar-email-worker   background worker (starter, paid — Render has no free worker)
-#                          runs the email code that lives inside main-app/services/email
+# Provisioned here (FREE — no card required):
+#   - solar-main-app       web service (free) — runs BOTH the auth API and the
+#                          email worker together (via `npm run start:all`),
+#                          because Render has no free standalone worker plan
 #
-# NOT provisioned here — you supply these (marked `sync: false`) in the dashboard:
-#   - DATABASE_URL on main-app and the email worker (the SAME Postgres URL on both)
-#   - FILEBASE_* on main-app, RESEND_API_KEY on the email worker
-#   - CLIENT_URL, ADMIN_* on main-app
-#
-# All services share one region so the Key Value is reachable over the
-# private network. If you move region, change it on EVERY service together.
+# NOT provisioned here — you supply these (marked `sync: false`) in the dashboard.
+# Redis and Postgres are external on purpose: Render's free tier won't host a
+# second free datastore alongside your existing free Postgres, so bring your own.
+#   - DATABASE_URL   your external Postgres URL
+#   - REDIS_URL      a free external Redis — Redis Cloud (30MB free) is the best
+#                    fit for BullMQ; Upstash's free tier also works. Use the
+#                    rediss:// (TLS) URL the provider gives you.
+#   - RESEND_API_KEY, FILEBASE_*, CLIENT_URL, ADMIN_*
 
 services:
-  # --- Shared Redis / Key Value (free) --------------------------------------
-  - type: keyvalue
-    name: solar-redis
-    plan: starter # paid: persistent + real memory (free is 25MB and non-persistent)
-    region: oregon
-    ipAllowList: [] # empty = private network only, no public access
-    maxmemoryPolicy: noeviction # BullMQ must not have its jobs evicted
-
-  # --- main-app: auth API + BullMQ producer (free web service) --------------
+  # --- main-app: auth API + BullMQ producer AND the email worker (free) ------
+  # One free web instance runs both processes via `npm run start:all`
+  # (concurrently), since Render has no free standalone worker. On the free plan
+  # the instance sleeps when idle, so the worker resumes — and queued emails are
+  # sent — on the next request that wakes it.
   - type: web
     name: solar-main-app
     runtime: node
@@ -39,7 +35,7 @@ services:
     # draft numbers that later edits can't overwrite. Seed the catalog manually
     # (npm run db:seed) once its numbers are verified for production.
     buildCommand: npm install --include=dev && npm run db:migrate && npm run db:seed:admin
-    startCommand: npm start
+    startCommand: npm run start:all # web API + email worker in one instance
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION
@@ -51,10 +47,7 @@ services:
       - key: DATABASE_SSL
         value: "true"
       - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: solar-redis
-          property: connectionString
+        sync: false # your external Redis URL (rediss://...), e.g. Redis Cloud free tier
       - key: JWT_SECRET
         generateValue: true # Render generates a strong random secret
       - key: JWT_EXPIRES_IN
@@ -73,34 +66,7 @@ services:
         sync: false
       - key: ADMIN_FULLNAME
         sync: false
-
-  # --- email worker: sends the queued emails (paid starter — Render has no free worker)
-  # It is the same codebase as main-app (rootDir main-app), so it uses the same
-  # database and writes the email_logs table. main-app's build runs the migrations,
-  # so on the very first deploy the worker may log errors until email_logs exists.
-  # BullMQ retries, so it recovers on its own.
-  - type: worker
-    name: solar-email-worker
-    runtime: node
-    plan: starter
-    region: oregon
-    rootDir: main-app
-    buildCommand: npm install
-    startCommand: npm run worker
-    envVars:
-      - key: NODE_VERSION
-        value: "20"
-      - key: NODE_ENV
-        value: production
-      - key: DATABASE_URL
-        sync: false # the same Postgres URL as main-app
-      - key: DATABASE_SSL
-        value: "true"
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: solar-redis
-          property: connectionString
+      # Email — the in-process worker sends through Resend
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
