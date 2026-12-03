@@ -1,18 +1,19 @@
 # Solar Capstone — Backend
 
-A **modular monolith** with two supporting services, built for user authentication.
+A **modular monolith** with a background email worker, built for user authentication.
 
 - **`main-app/`** — the core Express app. Owns the `users` data and exposes auth endpoints: register, login, forgot-password, reset-password. Enqueues background email jobs.
-- **`email-service/`** — standalone transactional-email service. Renders templates, sends via [Resend](https://resend.com), and records every send in an `email_logs` table for idempotency.
-- **`workers/`** — standalone background worker. Consumes the BullMQ `email` queue and bridges it to the email service over HTTP, so `main-app` never calls `email-service` directly.
+- **`main-app/services/email/`** — the email service. Renders templates, sends via [Resend](https://resend.com), and records every send in the `email_logs` table (model: `src/shared/models/emailLog.model.js`) for idempotency.
+- **Email worker** — a second process started from the same `main-app` code (`npm run worker`). It consumes the BullMQ `email` queue and calls the email service directly. No HTTP call in between.
 
 ```
-┌──────────────┐  enqueue job   ┌─────────┐   consume    ┌───────────┐  POST /email/send   ┌───────────────┐
-│   main-app   │ ─────────────▶ │  Redis  │ ───────────▶ │  worker   │ ──────────────────▶ │ email-service │ ──▶ Resend
-│  (users)     │   (BullMQ)     │  queue  │              │           │   (x-api-key)       │ (email_logs)  │
-└──────────────┘                └─────────┘              └───────────┘                     └───────────────┘
+┌──────────────┐  enqueue job   ┌─────────┐   consume    ┌──────────────────────┐
+│   main-app   │ ─────────────▶ │  Redis  │ ───────────▶ │     email worker     │ ──▶ Resend
+│  (web API)   │   (BullMQ)     │  queue  │              │ services/email       │
+└──────────────┘                └─────────┘              │ (writes email_logs)  │
+                                                         └──────────────────────┘
 ```
- 
+
 ## Stack
 
 | Area        | Choice                                                   |
@@ -74,52 +75,36 @@ Status lifecycle: `pending → inReview → verified | rejected` (a rejected ins
 
 ### 1. Install dependencies
 
-From the repo root:
+Everything lives in `main-app`, so run all commands from there:
 
 ```bash
-npm install                            # root (concurrently)
-npm install --prefix main-app
-npm install --prefix email-service
-npm install --prefix workers
-```
-
-Or the shortcut:
-
-```bash
-npm run install:all
+cd main-app
+npm install
 ```
 
 ### 2. Configure env
 
-Copy each `.env.example` to `.env` and fill in the blanks:
+Copy `main-app/.env.example` to `main-app/.env` and fill in the blanks:
 
-- **`main-app/.env`** — `DATABASE_URL` (Postgres), `JWT_SECRET`, `REDIS_URL`, `CLIENT_URL`, and for installer document uploads `FILEBASE_ACCESS_TOKEN` / `FILEBASE_SECRET_KEY` / `FILEBASE_BUCKET`
-- **`email-service/.env`** — `DATABASE_URL`, `RESEND_API_KEY`, `INTERNAL_API_KEY`
-- **`workers/.env`** — `REDIS_URL`, `EMAIL_SERVICE_URL`, `INTERNAL_API_KEY`
+- `DATABASE_URL` (Postgres), `JWT_SECRET`, `REDIS_URL`, `CLIENT_URL`
+- `RESEND_API_KEY` and `EMAIL_FROM` for sending email
+- `FILEBASE_ACCESS_TOKEN` / `FILEBASE_SECRET_KEY` / `FILEBASE_BUCKET` for installer document uploads
 
-> `INTERNAL_API_KEY` must be **identical** in `email-service/.env` and `workers/.env`
-> (both ship pre-filled with the same generated value, so they already match).
+> The web app and the email worker read the **same** `.env`, so they share one database and one Redis.
 >
 > Set `DATABASE_SSL=true` for hosted Postgres that requires SSL (Neon, Supabase, Render, Railway).
 >
-> Paste your **own** `RESEND_API_KEY` into `email-service/.env` — no live key is committed to this repo.
+> Paste your **own** `RESEND_API_KEY` — no live key is committed to this repo.
 
 ### 3. Run migrations
 
-Creates the `main-app` tables (`users`, `installer_profiles`, `installer_documents`, `installer_reviews`) and the `email-service` table (`email_logs`). Set `DATABASE_URL` in both services first:
-
-```bash
-npm run db:migrate --prefix main-app         # users, installer_profiles, installer_documents, installer_reviews
-npm run db:migrate --prefix email-service    # creates "email_logs"
-```
-
-Or both at once from root:
+Creates all the tables, including `email_logs`. Set `DATABASE_URL` in `main-app/.env` first:
 
 ```bash
 npm run db:migrate
 ```
 
-**Inspect / roll back** (from root; each runs across both services, or add `--prefix main-app` for just one):
+**Inspect / roll back:**
 
 ```bash
 npm run db:migrate:status      # show which migrations have run
@@ -130,32 +115,32 @@ npm run db:migrate:undo:all    # roll back every migration
 Then seed the admin account (reads `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_FULLNAME` from `main-app/.env`):
 
 ```bash
-npm run db:seed --prefix main-app
+npm run db:seed
 ```
 
-### 4. Run all three services
+### 4. Run the app and the email worker
 
 ```bash
-npm run dev     # starts main-app, email-service and workers together
+npm run dev:all     # starts the web API and the email worker together
 ```
+
+Or separately: `npm run dev` for the API and `npm run worker:dev` for the email worker.
 
 ### 5. Verify
 
 ```bash
-npm test        # runs all three test suites
+npm test        # runs the test suite
 ```
 
-Swagger UI: `http://localhost:3000/api-docs` (main-app) · `http://localhost:5001/api-docs` (email-service).
+Swagger UI: `http://localhost:3000/api-docs`.
 
 ## Tests
 
-Run the whole suite from the root:
+From `main-app/`:
 
 ```bash
 npm test
 ```
-
-Or one service at a time, e.g. `npm test --prefix main-app`.
 
 ## Contributing
 
@@ -165,5 +150,6 @@ Branch off `development` and open pull requests into it, not `main`.
 
 ## Notes
 
-- `main-app` and `email-service` use **separate** Postgres databases (set independently in each `.env`). They can share one instance using two database names.
-- Swagger UI: `http://localhost:3000/api-docs` (main-app), `http://localhost:5001/api-docs` (email-service).
+- The email service has no HTTP endpoints of its own. Emails are sent only by the worker, from jobs the web app puts on the queue.
+- On Render the worker is its own service (`solar-email-worker` in `render.yaml`) running `npm run worker` from `main-app`. It needs the same `DATABASE_URL` as the web service.
+- Swagger UI: `http://localhost:3000/api-docs`.

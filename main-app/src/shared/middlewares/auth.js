@@ -1,7 +1,8 @@
 const jwt = require("jsonwebtoken");
 const AppError = require("../utils/AppError");
+const { isTokenBlocked } = require("../utils/tokenBlocklist");
 
-function authenticate(req,res, next) {
+async function authenticate(req, res, next) {
   const header = req.headers.authorization;
 
   if (!header || !header.startsWith('Bearer ')) {
@@ -10,15 +11,38 @@ function authenticate(req,res, next) {
 
   const token = header.split(' ')[1];
 
+  let payload;
+
   try {
-    const payload = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = payload;
-    next();
+    payload = jwt.verify(token, process.env.JWT_SECRET);
   } catch (error) {
     const message = error.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token';
 
-    next(new AppError(message, 401));
+    return next(new AppError(message, 401));
   }
+
+  if (!payload.exp) {
+    return next(new AppError('Invalid token', 401));
+  }
+
+  let blocked;
+
+  try {
+    blocked = await isTokenBlocked(token);
+  } catch (error) {
+    // Redis is down, so we can't tell whether this token was logged out.
+    // Refuse it with a 503 instead of a generic 500. We don't let it through,
+    // because a logged-out token would work again during the outage.
+    console.error('[auth] could not check the logout list:', error.message);
+    return next(new AppError('Authentication is temporarily unavailable. Please try again shortly.', 503));
+  }
+
+  if (blocked) {
+    return next(new AppError('You have logged out. Please log in again', 401));
+  }
+
+  req.user = payload;
+  next();
 }
 
 function authorizeSelf(paramName = 'userId') {
