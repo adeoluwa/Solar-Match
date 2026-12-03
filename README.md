@@ -75,17 +75,11 @@ Status lifecycle: `pending → inReview → verified | rejected` (a rejected ins
 
 ### 1. Install dependencies
 
-From the repo root:
+Everything lives in `main-app`, so run all commands from there:
 
 ```bash
-npm install                            # root (concurrently)
-npm install --prefix main-app
-```
-
-Or the shortcut:
-
-```bash
-npm run install:all
+cd main-app
+npm install
 ```
 
 ### 2. Configure env
@@ -107,16 +101,10 @@ Copy `main-app/.env.example` to `main-app/.env` and fill in the blanks:
 Creates all the tables, including `email_logs`. Set `DATABASE_URL` in `main-app/.env` first:
 
 ```bash
-npm run db:migrate --prefix main-app
-```
-
-Or from root:
-
-```bash
 npm run db:migrate
 ```
 
-**Inspect / roll back** (from root):
+**Inspect / roll back:**
 
 ```bash
 npm run db:migrate:status      # show which migrations have run
@@ -127,16 +115,16 @@ npm run db:migrate:undo:all    # roll back every migration
 Then seed the admin account (reads `ADMIN_EMAIL` / `ADMIN_PASSWORD` / `ADMIN_FULLNAME` from `main-app/.env`):
 
 ```bash
-npm run db:seed --prefix main-app
+npm run db:seed
 ```
 
 ### 4. Run the app and the email worker
 
 ```bash
-npm run dev     # starts main-app and the email worker together
+npm run dev:all     # starts the web API and the email worker together
 ```
 
-Or separately, from `main-app/`: `npm run dev` for the API and `npm run worker:dev` for the email worker.
+Or separately: `npm run dev` for the API and `npm run worker:dev` for the email worker.
 
 ### 5. Verify
 
@@ -148,13 +136,11 @@ Swagger UI: `http://localhost:3000/api-docs`.
 
 ## Tests
 
-Run the whole suite from the root:
+From `main-app/`:
 
 ```bash
 npm test
 ```
-
-Or from `main-app/`: `npm test`.
 
 ## Contributing
 
