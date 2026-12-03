@@ -53,7 +53,7 @@ chore(deps): bump sequelize to 6.37.8
 
 The scope is optional but encouraged. Prefer the service or module the change lives in:
 
-- **Services:** `main-app`, `email-service`, `workers`
+- **Services:** `main-app` (the email service and worker live inside it, under `main-app/services/email`)
 - **Modules / areas:** `auth`, `users`, `email`, `db`, `queue`, `config`, `deps`, `docs`
 
 Pick the narrowest scope that fits. A change spanning several areas can drop the scope entirely:

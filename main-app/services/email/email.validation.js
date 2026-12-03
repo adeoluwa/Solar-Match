@@ -46,25 +46,22 @@ const orderConfirmationData = Joi.object({
     .required(),
 });
 
-module.exports = {
-  EMAIL_TYPES,
-  send: {
-    body: Joi.object({
-      type: Joi.string()
-        .valid(...EMAIL_TYPES)
-        .required(),
-      to: Joi.string().trim().lowercase().email().required(),
-      jobId: Joi.string().max(100), // optional: sent by the worker for idempotency
-      data: Joi.alternatives()
-        .conditional("type", {
-          switch: [
-            { is: "welcome", then: welcomeData },
-            { is: "password_reset", then: passwordResetData },
-            { is: "order_confirmation", then: orderConfirmationData },
-            { is: "installer_verification", then: installerVerificationData },
-          ],
-        })
-        .required(),
-    }),
-  },
-};
+const emailJob = Joi.object({
+  type: Joi.string()
+    .valid(...EMAIL_TYPES)
+    .required(),
+  to: Joi.string().trim().lowercase().email().required(),
+  jobId: Joi.string().max(100), // optional: lets a retry skip an email that already went out
+  data: Joi.alternatives()
+    .conditional("type", {
+      switch: [
+        { is: "welcome", then: welcomeData },
+        { is: "password_reset", then: passwordResetData },
+        { is: "order_confirmation", then: orderConfirmationData },
+        { is: "installer_verification", then: installerVerificationData },
+      ],
+    })
+    .required(),
+});
+
+module.exports = { EMAIL_TYPES, emailJob };

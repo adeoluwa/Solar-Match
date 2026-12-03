@@ -2,7 +2,7 @@ const { Queue } = require("bullmq");
 const connection = require("../config/redis");
 const { randomUUID } = require('crypto');
 
-const EMAIL_QUEUE = "email"; // the worker must use this exact name
+const { EMAIL_QUEUE } = require("./queueNames"); // the worker uses the same name
 
 const emailQueue = new Queue(EMAIL_QUEUE, {
   connection,

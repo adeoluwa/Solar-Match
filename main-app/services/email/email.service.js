@@ -1,9 +1,10 @@
 const { Sequelize } = require("sequelize");
 const emailRepository = require("./email.repository");
 const selects = require("./email.selects");
-const templates = require("../../templates");
-const resend = require("../../shared/config/resend");
-const AppError = require("../../shared/utils/AppError");
+const templates = require("./templates");
+const resend = require("./resend");
+const AppError = require("../../src/shared/utils/AppError");
+const { emailJob } = require("./email.validation");
 
 // Atomic `attempts = attempts + 1` in the UPDATE, so concurrent retries can't
 // clobber each other's count.
@@ -27,7 +28,27 @@ function isRetryable(error) {
   return true;
 }
 
-async function sendEmail({ type, to, data, jobId }) {
+async function sendEmail(input) {
+  // Check the job before touching the database or Resend. A bad job is a 400,
+  // which the worker treats as permanent (retrying can't fix it).
+  const { error: invalid, value } = emailJob.validate(input, {
+    abortEarly: false,
+    stripUnknown: true,
+  });
+
+  if (invalid) {
+    throw new AppError(
+      "Invalid email job",
+      400,
+      invalid.details.map((d) => ({
+        field: d.path.join("."),
+        message: d.message.replace(/"/g, ""),
+      })),
+    );
+  }
+
+  const { type, to, data, jobId } = value;
+
   // idempotency: if this job already succeeded, do not send it
   let existing = null;
 
