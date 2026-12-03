@@ -5,6 +5,7 @@ const calculator = require("./energy.calculator");
 const AppError = require("../../shared/utils/AppError");
 const {
   PROFILE_STATUS,
+  PROPERTY_USE,
   ASSUMPTION_SOURCE,
 } = require("../../shared/constants/energyCalculator");
 
@@ -57,6 +58,7 @@ async function getOwnedLoad(customerId, loadId) {
     where: { id: load.profileRevisionId },
     attributes: selects.revision,
   });
+  if (!revision) throw new AppError("Appliance load not found", 404);
   const profile = await repo.profiles.findOne({
     where: { id: revision.energyProfileId },
     attributes: selects.profile,
@@ -78,6 +80,19 @@ async function invalidateCalculations(revisionId, tx) {
   const ids = calcs.map((c) => c.id);
   await repo.calculationItems.deleteMany({ where: { calculationId: ids } }, tx);
   await repo.calculations.deleteMany({ where: { id: ids } }, tx);
+}
+
+// Editing an input makes the saved result stale. A completed profile goes back
+// to draft, so it never shows as complete while it has no result.
+function reopenIfCompleted(profileId, tx) {
+  return repo.profiles.update(
+    {
+      where: { id: profileId, status: PROFILE_STATUS.COMPLETED },
+      data: { status: PROFILE_STATUS.DRAFT },
+      attributes: ["id"],
+    },
+    tx,
+  );
 }
 
 // --- profiles ---
@@ -160,10 +175,25 @@ async function getProfile(customerId, profileId) {
 
 // --- step 1: property details ---
 
+// Keep only the fields that belong to the chosen property use. Switching from
+// residential to commercial (or back) clears the other side's columns, so one
+// row never holds both.
+function keepFieldsForUse(data) {
+  if (data.propertyUse === PROPERTY_USE.RESIDENTIAL) {
+    return {
+      ...data,
+      commercialFacilityType: null,
+      operatingScheduleCode: null,
+    };
+  }
+  return { ...data, residentialPropertyType: null };
+}
+
 async function upsertPropertyDetails(customerId, profileId, data) {
   const profile = await getOwnedProfile(customerId, profileId);
   const revision = await getCurrentRevision(profile.id);
   assertEditable(revision);
+  const values = keepFieldsForUse(data);
 
   return sequelize.transaction(async (tx) => {
     const existing = await repo.propertyDetails.findOne(
@@ -175,20 +205,21 @@ async function upsertPropertyDetails(customerId, profileId, data) {
       ? await repo.propertyDetails.update(
           {
             where: { id: existing.id },
-            data,
+            data: values,
             attributes: selects.propertyDetails,
           },
           tx,
         )
       : await repo.propertyDetails.create(
           {
-            data: { ...data, profileRevisionId: revision.id },
+            data: { ...values, profileRevisionId: revision.id },
             attributes: selects.propertyDetails,
           },
           tx,
         );
 
     await invalidateCalculations(revision.id, tx);
+    await reopenIfCompleted(profile.id, tx);
     await repo.profiles.update(
       {
         where: { id: profile.id },
@@ -262,26 +293,38 @@ async function addLoads(customerId, profileId, items) {
   const revision = await getCurrentRevision(profile.id);
   assertEditable(revision);
 
-  // Build each row before the transaction (catalog items read their variant).
-  // Default sortOrder to the item's position so insertion order is preserved.
-  const built = [];
-  for (const [index, item] of items.entries()) {
-    built.push(
-      await buildLoadData(revision.id, {
-        ...item,
-        sortOrder: item.sortOrder ?? index,
-      }),
-    );
-  }
-
   return sequelize.transaction(async (tx) => {
-    const created = [];
-    for (const data of built) {
-      created.push(
-        await repo.loads.create({ data, attributes: selects.load }, tx),
+    // New rows go after the ones already on this revision, so a second batch
+    // appends instead of interleaving with the first.
+    const [last] = await repo.loads.findMany(
+      {
+        where: { profileRevisionId: revision.id },
+        attributes: ["sortOrder"],
+        order: [["sortOrder", "DESC"]],
+        limit: 1,
+      },
+      tx,
+    );
+    const firstSortOrder = last ? Number(last.sortOrder) + 1 : 0;
+
+    // Catalog items read their variant, so every row is built first, then all
+    // rows go in with one INSERT.
+    const rows = [];
+    for (const [index, item] of items.entries()) {
+      rows.push(
+        await buildLoadData(revision.id, {
+          ...item,
+          sortOrder: item.sortOrder ?? firstSortOrder + index,
+        }),
       );
     }
+
+    const created = await repo.loads.bulkCreate(
+      { rows, attributes: selects.load },
+      tx,
+    );
     await invalidateCalculations(revision.id, tx);
+    await reopenIfCompleted(profile.id, tx);
     await repo.profiles.update(
       {
         where: { id: profile.id },
@@ -295,7 +338,7 @@ async function addLoads(customerId, profileId, items) {
 }
 
 async function updateLoad(customerId, loadId, data) {
-  const { load, revision } = await getOwnedLoad(customerId, loadId);
+  const { load, revision, profile } = await getOwnedLoad(customerId, loadId);
   assertEditable(revision);
 
   return sequelize.transaction(async (tx) => {
@@ -304,18 +347,20 @@ async function updateLoad(customerId, loadId, data) {
       tx,
     );
     await invalidateCalculations(revision.id, tx);
+    await reopenIfCompleted(profile.id, tx);
     return updated;
   });
 }
 
 async function deleteLoad(customerId, loadId) {
-  const { load, revision } = await getOwnedLoad(customerId, loadId);
+  const { load, revision, profile } = await getOwnedLoad(customerId, loadId);
   assertEditable(revision);
 
   await sequelize.transaction(async (tx) => {
     // Drop any calculation referencing this load first (the FK is NO ACTION).
     await invalidateCalculations(revision.id, tx);
     await repo.loads.delete({ where: { id: load.id } }, tx);
+    await reopenIfCompleted(profile.id, tx);
   });
 }
 
@@ -323,46 +368,53 @@ async function deleteLoad(customerId, loadId) {
 
 async function calculate(customerId, profileId) {
   const profile = await getOwnedProfile(customerId, profileId);
-  const revision = await getCurrentRevision(profile.id);
-  assertEditable(revision);
-
-  const property = await repo.propertyDetails.findOne({
-    where: { profileRevisionId: revision.id },
-    attributes: ["id"],
-  });
-  if (!property)
-    throw new AppError("Add property details before calculating", 400);
-
-  const loads = await repo.loads.findMany({
-    where: { profileRevisionId: revision.id },
-    attributes: selects.load,
-    order: [
-      ["sortOrder", "ASC"],
-      ["id", "ASC"],
-    ],
-  });
-  if (!loads.length) {
-    throw new AppError("Add at least one appliance before calculating", 400);
-  }
-
-  const missingHours = loads.filter(
-    (l) => l.hoursPerDay === null || l.hoursPerDay === undefined,
-  );
-  if (missingHours.length) {
-    throw new AppError(
-      "Set daily usage hours for every appliance before calculating",
-      400,
-      missingHours.map((l) => ({
-        fields: `load:${l.id}`,
-        message: `${l.nameSnapshot} is missing hoursPerDay`,
-        in: "loads",
-      })),
-    );
-  }
-
-  const { items, totals } = calculator.calculate(loads);
 
   return sequelize.transaction(async (tx) => {
+    // Read the revision, property details and loads inside the transaction, so
+    // the loads we calculate from are the same rows the results are saved
+    // against. A load deleted in the meantime can't slip in between.
+    const revision = await getCurrentRevision(profile.id, tx);
+    assertEditable(revision);
+
+    const property = await repo.propertyDetails.findOne(
+      { where: { profileRevisionId: revision.id }, attributes: ["id"] },
+      tx,
+    );
+    if (!property)
+      throw new AppError("Add property details before calculating", 400);
+
+    const loads = await repo.loads.findMany(
+      {
+        where: { profileRevisionId: revision.id },
+        attributes: selects.load,
+        order: [
+          ["sortOrder", "ASC"],
+          ["id", "ASC"],
+        ],
+      },
+      tx,
+    );
+    if (!loads.length) {
+      throw new AppError("Add at least one appliance before calculating", 400);
+    }
+
+    const missingHours = loads.filter(
+      (l) => l.hoursPerDay === null || l.hoursPerDay === undefined,
+    );
+    if (missingHours.length) {
+      throw new AppError(
+        "Set daily usage hours for every appliance before calculating",
+        400,
+        missingHours.map((l) => ({
+          fields: `load:${l.id}`,
+          message: `${l.nameSnapshot} is missing hoursPerDay`,
+          in: "loads",
+        })),
+      );
+    }
+
+    const { items, totals } = calculator.calculate(loads);
+
     await invalidateCalculations(revision.id, tx);
 
     const calc = await repo.calculations.create(
@@ -380,18 +432,13 @@ async function calculate(customerId, profileId) {
       tx,
     );
 
-    const savedItems = [];
-    for (const item of items) {
-      savedItems.push(
-        await repo.calculationItems.create(
-          {
-            data: { ...item, calculationId: calc.id },
-            attributes: selects.calculationItem,
-          },
-          tx,
-        ),
-      );
-    }
+    const savedItems = await repo.calculationItems.bulkCreate(
+      {
+        rows: items.map((item) => ({ ...item, calculationId: calc.id })),
+        attributes: selects.calculationItem,
+      },
+      tx,
+    );
 
     await repo.profiles.update(
       {

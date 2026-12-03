@@ -17,9 +17,9 @@ jest.mock("./energy.repository", () => ({
   profiles: { findOne: jest.fn(), update: jest.fn() },
   revisions: { findMany: jest.fn() },
   propertyDetails: { findOne: jest.fn() },
-  loads: { findMany: jest.fn(), create: jest.fn() },
+  loads: { findMany: jest.fn(), bulkCreate: jest.fn() },
   calculations: { findMany: jest.fn(), create: jest.fn() },
-  calculationItems: { create: jest.fn() },
+  calculationItems: { bulkCreate: jest.fn() },
   catalog: { findMany: jest.fn() },
   variants: { findOne: jest.fn(), findMany: jest.fn() },
 }));
@@ -55,14 +55,15 @@ beforeEach(() => {
     { id: 5, energyProfileId: 1, revisionNumber: 1, frozenAt: null },
   ]);
   repo.calculations.findMany.mockResolvedValue([]); // nothing to invalidate
+  repo.loads.findMany.mockResolvedValue([]); // no appliances added yet
   repo.profiles.update.mockResolvedValue({ id: 1 });
 });
 
 describe("POST /energy/profiles/:id/loads — batch add", () => {
   it("adds multiple custom appliances in one request", async () => {
     let next = 100;
-    repo.loads.create.mockImplementation(({ data }) =>
-      Promise.resolve({ id: next++, ...data }),
+    repo.loads.bulkCreate.mockImplementation(({ rows }) =>
+      Promise.resolve(rows.map((data) => ({ id: next++, ...data }))),
     );
 
     const res = await request(app)
@@ -91,7 +92,7 @@ describe("POST /energy/profiles/:id/loads — batch add", () => {
 
     expect(res.status).toBe(201);
     expect(res.body.data).toHaveLength(2);
-    expect(repo.loads.create).toHaveBeenCalledTimes(2);
+    expect(repo.loads.bulkCreate).toHaveBeenCalledTimes(1);
     // custom appliances are tagged as customer-sourced, order preserved
     expect(res.body.data[0].nameSnapshot).toBe("Ceiling fan");
     expect(res.body.data[0].assumptionSource).toBe("customer");
@@ -116,7 +117,7 @@ describe("POST /energy/profiles/:id/loads — batch add", () => {
       });
 
     expect(res.status).toBe(400); // wattsTypical must be >= wattsMin
-    expect(repo.loads.create).not.toHaveBeenCalled();
+    expect(repo.loads.bulkCreate).not.toHaveBeenCalled();
   });
 
   it("401 without a token", async () => {
@@ -198,8 +199,8 @@ describe("POST /energy/profiles/:id/calculate", () => {
     repo.calculations.create.mockImplementation(({ data }) =>
       Promise.resolve({ id: 99, ...data }),
     );
-    repo.calculationItems.create.mockImplementation(({ data }) =>
-      Promise.resolve({ id: 1, ...data }),
+    repo.calculationItems.bulkCreate.mockImplementation(({ rows }) =>
+      Promise.resolve(rows.map((data, i) => ({ id: i + 1, ...data }))),
     );
 
     const res = await request(app)

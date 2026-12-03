@@ -44,6 +44,15 @@ function createRepository(modelName) {
       return pick(row.get({ plain: true }), attributes);
     },
 
+    // One INSERT for many rows. Returns the created rows, in the same order.
+    async bulkCreate({ rows, attributes }, tx) {
+      const created = await model().bulkCreate(rows, {
+        returning: true,
+        transaction: tx,
+      });
+      return created.map((row) => pick(row.get({ plain: true }), attributes));
+    },
+
     async update({ where, data, attributes }, tx) {
       // returning: true (Postgres) hands back the updated rows
       const [, rows] = await model().update(data, {
