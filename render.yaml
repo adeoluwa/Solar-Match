@@ -53,7 +53,12 @@ services:
       - key: JWT_EXPIRES_IN
         value: 1d
       - key: CLIENT_URL
-        sync: false # your frontend origin, used in the reset-password link + CORS
+        # Base of the password-reset email link only: ${CLIENT_URL}/reset-password?token=...
+        # NOT used for CORS (the API allows all origins), so mobile/web both work
+        # without it. Safe to set a placeholder now and update once the web app URL
+        # is known. Point it at the web reset page; mobile can share it via
+        # Universal Links / App Links.
+        sync: false
       - key: FILEBASE_ACCESS_TOKEN
         sync: false
       - key: FILEBASE_SECRET_KEY
