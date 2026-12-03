@@ -25,7 +25,19 @@ async function authenticate(req, res, next) {
     return next(new AppError('Invalid token', 401));
   }
 
-  if (await isTokenBlocked(token)) {
+  let blocked;
+
+  try {
+    blocked = await isTokenBlocked(token);
+  } catch (error) {
+    // Redis is down, so we can't tell whether this token was logged out.
+    // Refuse it with a 503 instead of a generic 500. We don't let it through,
+    // because a logged-out token would work again during the outage.
+    console.error('[auth] could not check the logout list:', error.message);
+    return next(new AppError('Authentication is temporarily unavailable. Please try again shortly.', 503));
+  }
+
+  if (blocked) {
     return next(new AppError('You have logged out. Please log in again', 401));
   }
 
