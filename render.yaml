@@ -2,15 +2,15 @@
 # Deploy: Render dashboard -> New -> Blueprint -> select this repo.
 #
 # Provisioned here:
-#   - solar-redis          Key Value / Redis (starter, paid)  shared by main-app + workers
+#   - solar-redis          Key Value / Redis (starter, paid)  shared by main-app + the email worker
 #   - solar-main-app       web service       (free)
-#   - solar-email-service  web service       (free)
-#   - solar-workers        background worker (starter, paid — Render has no free worker)
+#   - solar-email-worker   background worker (starter, paid — Render has no free worker)
+#                          runs the email code that lives inside main-app/services/email
 #
 # NOT provisioned here — you supply these (marked `sync: false`) in the dashboard:
-#   - DATABASE_URL on main-app and email-service (your two external Postgres URLs)
-#   - FILEBASE_* on main-app, RESEND_API_KEY on email-service
-#   - CLIENT_URL, ADMIN_* on main-app, EMAIL_SERVICE_URL on workers
+#   - DATABASE_URL on main-app and the email worker (the SAME Postgres URL on both)
+#   - FILEBASE_* on main-app, RESEND_API_KEY on the email worker
+#   - CLIENT_URL, ADMIN_* on main-app
 #
 # All services share one region so the Key Value is reachable over the
 # private network. If you move region, change it on EVERY service together.
@@ -74,53 +74,34 @@ services:
       - key: ADMIN_FULLNAME
         sync: false
 
-  # --- email-service: transactional email (free web service) ----------------
-  - type: web
-    name: solar-email-service
+  # --- email worker: sends the queued emails (paid starter — Render has no free worker)
+  # It is the same codebase as main-app (rootDir main-app), so it uses the same
+  # database and writes the email_logs table. main-app's build runs the migrations,
+  # so on the very first deploy the worker may log errors until email_logs exists.
+  # BullMQ retries, so it recovers on its own.
+  - type: worker
+    name: solar-email-worker
     runtime: node
-    plan: free
+    plan: starter
     region: oregon
-    rootDir: email-service
-    buildCommand: npm install --include=dev && npm run db:migrate
-    startCommand: npm start
-    healthCheckPath: /health
+    rootDir: main-app
+    buildCommand: npm install
+    startCommand: npm run worker
     envVars:
       - key: NODE_VERSION
         value: "20"
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
-        sync: false # your external Postgres URL for the email-service database
+        sync: false # the same Postgres URL as main-app
       - key: DATABASE_SSL
         value: "true"
-      - key: RESEND_API_KEY
-        sync: false
-      - key: INTERNAL_API_KEY
-        generateValue: true # the worker reads this same value via fromService below
-
-  # --- workers: BullMQ consumer (paid starter — Render has no free worker) ---
-  - type: worker
-    name: solar-workers
-    runtime: node
-    plan: starter
-    region: oregon
-    rootDir: workers
-    buildCommand: npm install
-    startCommand: npm start
-    envVars:
-      - key: NODE_VERSION
-        value: "20"
-      - key: NODE_ENV
-        value: production
       - key: REDIS_URL
         fromService:
           type: keyvalue
           name: solar-redis
           property: connectionString
-      - key: INTERNAL_API_KEY
-        fromService: # keep identical to email-service, or jobs 401
-          type: web
-          name: solar-email-service
-          envVarKey: INTERNAL_API_KEY
-      - key: EMAIL_SERVICE_URL
-        sync: false # set to https://solar-email-service.onrender.com after first deploy
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        value: "Capstone <onboarding@resend.dev>"

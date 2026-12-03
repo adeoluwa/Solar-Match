@@ -1,7 +1,7 @@
 require("dotenv").config();
 
 // Fail fast on missing config, before connecting to anything
-const REQUIRED = ["REDIS_URL", "EMAIL_SERVICE_URL", "INTERNAL_API_KEY"];
+const REQUIRED = ["REDIS_URL", "DATABASE_URL", "RESEND_API_KEY", "EMAIL_FROM"];
 const missing = REQUIRED.filter((key) => !process.env[key]);
 
 if (missing.length) {
@@ -12,10 +12,11 @@ if (missing.length) {
 }
 
 const { Worker } = require("bullmq");
-const connection = require("./config/redis");
-const { processEmailJob } = require("./processors/email.processor");
+const connection = require("./redis");
+const { sequelize } = require("../../src/shared/models");
+const { processEmailJob } = require("./email.processor");
 
-const EMAIL_QUEUE = "email"; // must match EMAIL_QUEUE in main-app
+const { EMAIL_QUEUE } = require("../../src/shared/queue/queueNames");
 
 const worker = new Worker(EMAIL_QUEUE, processEmailJob, {
   connection,
@@ -55,6 +56,7 @@ async function shutdown(signal) {
   console.error(`[worker] ${signal} received, finishing active jobs...`);
   await worker.close(); // waits for in-progress jobs to finish
   await connection.quit();
+  await sequelize.close();
   process.exit(0);
 }
 

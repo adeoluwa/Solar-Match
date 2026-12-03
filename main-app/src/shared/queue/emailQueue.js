@@ -2,7 +2,7 @@ const { Queue } = require("bullmq");
 const connection = require("../config/redis");
 const { randomUUID } = require('crypto');
 
-const EMAIL_QUEUE = "email"; // the worker must use this exact name
+const { EMAIL_QUEUE } = require("./queueNames"); // the worker uses the same name
 
 const emailQueue = new Queue(EMAIL_QUEUE, {
   connection,
@@ -16,7 +16,7 @@ const emailQueue = new Queue(EMAIL_QUEUE, {
 
 /**
  * Adds an email job. Never throws: if Redis is down, the user's action
- * (registrating, placing an order) still succeeds and the failure is logged.
+ * (registering, placing an order) still succeeds and the failure is logged.
  */
 async function enqueueEmail(type, to, data) {
   try {
@@ -50,7 +50,7 @@ const sendInstallerVerificationEmail = (profile) =>
   });
 
 const sendOrderConfirmationEmail = (user, order) => {
-  enqueueEmail("order_confirmation", user.email, {
+  return enqueueEmail("order_confirmation", user.email, {
     name: user.name,
     orderId: order.id,
     total: order.total,
